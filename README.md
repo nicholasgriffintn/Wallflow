@@ -13,11 +13,11 @@ Requires Xcode command line tools and macOS 13+. Install the resulting app in `/
 
 ## Online sources
 
-- **Wallhaven**: safe-for-work general wallpapers, random results, minimum 1920×1080, no key required. Search term defaults to `nature landscape`. https://wallhaven.cc/help/api
+- **Wallhaven**: safe-for-work general wallpapers, random results, minimum 1920×1080, no key required. Queries follow selected categories. https://wallhaven.cc/help/api
 - **NASA APOD**: random astronomy pictures, uses `DEMO_KEY` with public rate limits. Some APOD entries are videos and skipped. https://api.nasa.gov/
 - **Wikimedia Commons**: searches image files by keyword, minimum width 1920px. Individual image licences differ; open source page for terms. https://commons.wikimedia.org/
 
-Each provider can be toggled independently. Click **Refresh** to fetch up to eight images per provider. Refresh also happens on launch and roughly every six hours during rotation. Provider failure does not stop other providers. Images cached in `~/Library/Application Support/Wallflow/Downloaded`. Downloaded wallpapers persist for offline rotation. Cache files are not automatically deleted; clear them manually from **Open wallpapers**. Network access is needed to refresh.
+Six curated categories are available: Nature, Space, Minimal, Architecture, Dark, and Abstract. Nature and Space are selected by default; choose multiple categories to mix wallpapers. NASA is queried only when Space is selected. Each provider can be toggled independently. Click **Refresh wallpapers** to fetch up to four images per selected category and provider (NASA fetches space images). Refresh also happens on launch and roughly every six hours during rotation. Provider failure does not stop other providers. Images cached in `~/Library/Application Support/Wallflow/Downloaded`. Downloaded wallpapers persist for offline rotation. Cache files are not automatically deleted; clear them manually from **Open wallpapers**. Network access is needed to refresh.
 
 Provider attribution/source links are shown for images fetched in current session; after relaunch cached files remain usable but attribution metadata is not currently persisted. For Wikimedia, verify image licence and credit on linked source page before redistributing.
 

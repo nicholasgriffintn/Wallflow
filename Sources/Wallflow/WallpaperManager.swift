@@ -11,7 +11,7 @@ final class WallpaperManager: ObservableObject {
     @Published var wallhavenEnabled = true
     @Published var nasaEnabled = true
     @Published var wikimediaEnabled = true
-    @Published var searchQuery = "nature landscape"
+    @Published var selectedCategories: Set<String> = ["nature", "space"]
     @Published private(set) var fetching = false
     @Published private(set) var currentCredit: String?
     @Published private(set) var currentPage: URL?
@@ -48,7 +48,8 @@ final class WallpaperManager: ObservableObject {
         wallhavenEnabled = defaults.object(forKey: "wallhavenEnabled") as? Bool ?? true
         nasaEnabled = defaults.object(forKey: "nasaEnabled") as? Bool ?? true
         wikimediaEnabled = defaults.object(forKey: "wikimediaEnabled") as? Bool ?? true
-        searchQuery = defaults.string(forKey: "searchQuery") ?? "nature landscape"
+        let savedCategories = defaults.stringArray(forKey: "selectedCategories")
+        selectedCategories = savedCategories.map { Set($0).intersection(Set(WallpaperCategory.all.map(\.id))) } ?? ["nature", "space"]
         launchAtLogin = SMAppService.mainApp.status == .enabled
         restoreFolder()
         reload()
@@ -69,14 +70,18 @@ final class WallpaperManager: ObservableObject {
         catch { lastError = "Cache directory: \(error.localizedDescription)"; return }
         let enabled = [("Wallhaven", wallhavenEnabled), ("NASA", nasaEnabled), ("Wikimedia", wikimediaEnabled)]
         var failures: [String] = []
+        let categories = WallpaperCategory.all.filter { selectedCategories.contains($0.id) }
         for (source, active) in enabled where active {
-            do {
-                let results = try await OnlineSources.fetch(source, query: searchQuery)
-                for image in results.prefix(8) {
-                    do { try await download(image) }
-                    catch { failures.append("\(source): \(error.localizedDescription)") }
-                }
-            } catch { failures.append("\(source): \(error.localizedDescription)") }
+            let applicable = source == "NASA" ? categories.filter(\.supportsNASA) : categories
+            for category in applicable {
+                do {
+                    let results = try await OnlineSources.fetch(source, query: category.search)
+                    for image in results.prefix(4) {
+                        do { try await download(image) }
+                        catch { failures.append("\(source): \(error.localizedDescription)") }
+                    }
+                } catch { failures.append("\(source): \(error.localizedDescription)") }
+            }
         }
         lastFetch = Date()
         reload()
@@ -108,9 +113,15 @@ final class WallpaperManager: ObservableObject {
         defaults.set(wallhavenEnabled, forKey: "wallhavenEnabled")
         defaults.set(nasaEnabled, forKey: "nasaEnabled")
         defaults.set(wikimediaEnabled, forKey: "wikimediaEnabled")
-        defaults.set(searchQuery, forKey: "searchQuery")
+        defaults.set(selectedCategories.sorted(), forKey: "selectedCategories")
         reload()
         Task { await refreshOnline() }
+    }
+
+    func toggleCategory(_ id: String) {
+        if selectedCategories.contains(id) { selectedCategories.remove(id) }
+        else { selectedCategories.insert(id) }
+        sourceSettingsChanged()
     }
 
     func openCurrentSource() {

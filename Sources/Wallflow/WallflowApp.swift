@@ -65,13 +65,20 @@ struct WallflowMenu: View {
                 .onChange(of: manager.nasaEnabled) { _ in manager.sourceSettingsChanged() }
             Toggle("Wikimedia Commons", isOn: $manager.wikimediaEnabled)
                 .onChange(of: manager.wikimediaEnabled) { _ in manager.sourceSettingsChanged() }
-            HStack {
-                TextField("Search topic", text: $manager.searchQuery)
-                    .onSubmit { manager.sourceSettingsChanged() }
-                Button(manager.fetching ? "Fetching…" : "Refresh") {
-                    manager.sourceSettingsChanged()
-                }.disabled(manager.fetching)
+            Text("Categories").font(.headline)
+            Text("Select one or more. NASA supplies Space only.")
+                .font(.caption).foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 6) {
+                ForEach(WallpaperCategory.all) { category in
+                    Toggle(category.title, isOn: Binding(
+                        get: { manager.selectedCategories.contains(category.id) },
+                        set: { _ in manager.toggleCategory(category.id) }
+                    ))
+                }
             }
+            Button(manager.fetching ? "Fetching…" : "Refresh wallpapers") {
+                manager.sourceSettingsChanged()
+            }.disabled(manager.fetching || manager.selectedCategories.isEmpty)
             if let credit = manager.currentCredit {
                 Text(credit).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 if manager.currentPage != nil {
