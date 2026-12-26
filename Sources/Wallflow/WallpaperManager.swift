@@ -7,7 +7,17 @@ final class WallpaperManager: ObservableObject {
     @Published var intervalMinutes: Int = 30
     @Published var shuffle = true
     @Published var paused = false
-    @Published var includeStarter = true
+    @Published var includeStarter = false
+    @Published var wallhavenEnabled = true
+    @Published var nasaEnabled = true
+    @Published var wikimediaEnabled = true
+    @Published var searchQuery = "nature landscape"
+    @Published private(set) var fetching = false
+    @Published private(set) var currentCredit: String?
+    @Published private(set) var currentPage: URL?
+    private var credits: [String: (String, URL?)] = [:]
+    private var fetchTask: Task<Void, Never>?
+    private var lastFetch = Date.distantPast
     @Published private(set) var currentURL: URL?
     @Published private(set) var wallpaperCount = 0
     @Published private(set) var lastError: String?
@@ -25,7 +35,7 @@ final class WallpaperManager: ObservableObject {
     private var lastRotation = Date()
 
     var status: String {
-        if wallpaperCount == 0 { return "Add a folder or enable starter wallpapers" }
+        if wallpaperCount == 0 { return fetching ? "Fetching online wallpapers…" : "Refresh sources or add a folder" }
         return paused ? "Paused" : "Rotates every \(intervalMinutes) min"
     }
 
@@ -34,11 +44,77 @@ final class WallpaperManager: ObservableObject {
         intervalMinutes = [5,15,30,60,360,1440].contains(savedInterval) ? savedInterval : 30
         shuffle = defaults.object(forKey: "shuffle") as? Bool ?? true
         paused = defaults.bool(forKey: "paused")
-        includeStarter = defaults.object(forKey: "includeStarter") as? Bool ?? true
+        includeStarter = defaults.object(forKey: "includeStarter") as? Bool ?? false
+        wallhavenEnabled = defaults.object(forKey: "wallhavenEnabled") as? Bool ?? true
+        nasaEnabled = defaults.object(forKey: "nasaEnabled") as? Bool ?? true
+        wikimediaEnabled = defaults.object(forKey: "wikimediaEnabled") as? Bool ?? true
+        searchQuery = defaults.string(forKey: "searchQuery") ?? "nature landscape"
         launchAtLogin = SMAppService.mainApp.status == .enabled
         restoreFolder()
         reload()
         schedule()
+        Task { await refreshOnline() }
+    }
+
+    private var cacheFolder: URL {
+        let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("Wallflow/Downloaded", isDirectory: true)
+    }
+
+    func refreshOnline() async {
+        guard !fetching else { return }
+        fetching = true
+        defer { fetching = false }
+        do { try fm.createDirectory(at: cacheFolder, withIntermediateDirectories: true) }
+        catch { lastError = "Cache directory: \(error.localizedDescription)"; return }
+        let enabled = [("Wallhaven", wallhavenEnabled), ("NASA", nasaEnabled), ("Wikimedia", wikimediaEnabled)]
+        var failures: [String] = []
+        for (source, active) in enabled where active {
+            do {
+                let results = try await OnlineSources.fetch(source, query: searchQuery)
+                for image in results.prefix(8) {
+                    do { try await download(image) }
+                    catch { failures.append("\(source): \(error.localizedDescription)") }
+                }
+            } catch { failures.append("\(source): \(error.localizedDescription)") }
+        }
+        lastFetch = Date()
+        reload()
+        if !failures.isEmpty { lastError = failures.prefix(2).joined(separator: "; ") }
+    }
+
+    private func download(_ image: RemoteWallpaper) async throws {
+        let id = image.url.absoluteString.utf8.reduce(UInt64(14695981039346656037)) { ($0 ^ UInt64($1)) &* 1099511628211 }
+        let ext = image.url.pathExtension.lowercased()
+        let suffix = ["jpg", "jpeg", "png", "webp"].contains(ext) ? ext : "jpg"
+        let destination = cacheFolder.appendingPathComponent("\(image.source)-\(String(id, radix: 16)).\(suffix)")
+        if !fm.fileExists(atPath: destination.path) {
+            var request = URLRequest(url: image.url)
+            request.timeoutInterval = 45
+            let (temporary, response) = try await URLSession.shared.download(for: request)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  (http.expectedContentLength < 0 || http.expectedContentLength <= 25_000_000),
+                  let attrs = try? fm.attributesOfItem(atPath: temporary.path),
+                  ((attrs[.size] as? NSNumber)?.int64Value ?? 0) <= 25_000_000,
+                  NSImage(contentsOf: temporary) != nil else {
+                throw NSError(domain: "Wallflow", code: 2, userInfo: [NSLocalizedDescriptionKey: "Invalid or oversized image"])
+            }
+            try fm.moveItem(at: temporary, to: destination)
+        }
+        credits[destination.path] = (image.credit, image.page)
+    }
+
+    func sourceSettingsChanged() {
+        defaults.set(wallhavenEnabled, forKey: "wallhavenEnabled")
+        defaults.set(nasaEnabled, forKey: "nasaEnabled")
+        defaults.set(wikimediaEnabled, forKey: "wikimediaEnabled")
+        defaults.set(searchQuery, forKey: "searchQuery")
+        reload()
+        Task { await refreshOnline() }
+    }
+
+    func openCurrentSource() {
+        if let currentPage { NSWorkspace.shared.open(currentPage) }
     }
 
     private var starterFolder: URL? {
@@ -60,6 +136,8 @@ final class WallpaperManager: ObservableObject {
         var candidates: [URL] = []
         if includeStarter, let folder = starterFolder { candidates += images(in: folder) }
         if let folder = customFolder { candidates += images(in: folder) }
+        let enabledNames = Set([wallhavenEnabled ? "Wallhaven" : "", nasaEnabled ? "NASA" : "", wikimediaEnabled ? "Wikimedia" : ""])
+        candidates += images(in: cacheFolder).filter { enabledNames.contains($0.lastPathComponent.components(separatedBy: "-").first ?? "") }
         let updated = Array(Set(candidates)).sorted { $0.path < $1.path }
         if updated != files { shuffleQueue.removeAll() }
         files = updated
@@ -112,6 +190,9 @@ final class WallpaperManager: ObservableObject {
 
     func next() {
         reloadIfNeeded()
+        if Date().timeIntervalSince(lastFetch) > 6 * 3600 && !fetching {
+            Task { await refreshOnline() }
+        }
         if historyPosition >= 0 && historyPosition < history.count - 1 {
             historyPosition += 1
             apply(history[historyPosition])
@@ -152,6 +233,8 @@ final class WallpaperManager: ObservableObject {
                 try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: options)
             }
             currentURL = url
+            currentCredit = credits[url.path]?.0 ?? (url.path.contains("/Downloaded/") ? "Downloaded wallpaper · see provider" : nil)
+            currentPage = credits[url.path]?.1
             lastError = nil
             lastRotation = Date()
         } catch {
@@ -210,7 +293,7 @@ final class WallpaperManager: ObservableObject {
 
     func openWallpapersFolder() {
         if let customFolder { NSWorkspace.shared.open(customFolder) }
-        else if let starterFolder { NSWorkspace.shared.open(starterFolder) }
+        else { NSWorkspace.shared.open(cacheFolder) }
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {

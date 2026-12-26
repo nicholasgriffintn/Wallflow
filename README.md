@@ -1,36 +1,34 @@
 # Wallflow
 
-Native macOS menu bar wallpaper rotator. SwiftUI + AppKit, no external dependencies. macOS 13+.
+Native SwiftUI macOS 13+ menu-bar wallpaper rotator. Three online providers enabled on first launch, plus optional local folders. No third-party Swift packages.
 
-## Build
-
-Install Xcode and command line tools. From Terminal:
+## Build on macOS
 
 ```bash
-cd Wallflow
 ./scripts/build-app.sh
 open dist/Wallflow.app
 ```
 
-Move `dist/Wallflow.app` to `/Applications` before enabling **Launch at login**. Rebuild after source changes. No Xcode project needed: Swift Package Manager builds the executable.
+Requires Xcode command line tools and macOS 13+. Install the resulting app in `/Applications` before enabling Launch at login. macOS compilation and runtime testing have **not** been performed in this Linux environment.
 
-## Use
+## Online sources
 
-Click photo icon in menu bar. Use Next/Previous/Pause, set rotation interval, toggle Shuffle, and choose **Add folder…** for your own images. Starter wallpapers are included. Supported extensions: JPG, JPEG, PNG, HEIC, TIFF, WEBP (depending on macOS image decoding). Custom folder is saved between launches. All connected displays get same image.
+- **Wallhaven**: safe-for-work general wallpapers, random results, minimum 1920×1080, no key required. Search term defaults to `nature landscape`. https://wallhaven.cc/help/api
+- **NASA APOD**: random astronomy pictures, uses `DEMO_KEY` with public rate limits. Some APOD entries are videos and skipped. https://api.nasa.gov/
+- **Wikimedia Commons**: searches image files by keyword, minimum width 1920px. Individual image licences differ; open source page for terms. https://commons.wikimedia.org/
 
-The app runs while open; quitting stops rotation. Timer checks every 10 seconds. The first change is manual (Next), then automatic changes start at chosen interval. For background launch use Launch at login after installing app to Applications.
+Each provider can be toggled independently. Click **Refresh** to fetch up to eight images per provider. Refresh also happens on launch and roughly every six hours during rotation. Provider failure does not stop other providers. Images cached in `~/Library/Application Support/Wallflow/Downloaded`. Downloaded wallpapers persist for offline rotation. Cache files are not automatically deleted; clear them manually from **Open wallpapers**. Network access is needed to refresh.
 
-## Source layout
+Provider attribution/source links are shown for images fetched in current session; after relaunch cached files remain usable but attribution metadata is not currently persisted. For Wikimedia, verify image licence and credit on linked source page before redistributing.
 
-- `Sources/Wallflow/WallflowApp.swift`: menu bar UI
-- `Sources/Wallflow/WallpaperManager.swift`: wallpaper engine and preferences
-- `Resources/Wallpapers`: six original generated starter images
-- `scripts/build-app.sh`: creates macOS `.app` bundle
+## Controls
+
+Next, Previous, Pause, Shuffle, rotation interval (5 minutes to daily), optional custom image folder, optional starter images (disabled by default), launch at login. All displays receive same image. The app must remain running for rotation.
 
 ## Git
 
-Repository already initialized with initial commit. Use `git status`, `git log`, `git add`, and `git commit` locally. No remote configured.
+Git repo included, local commits only, no remote. Run `git log --oneline` and `git status` after extracting.
 
-## Notes
+## Limitations
 
-App not compiled or run on macOS in this environment. Build and test on your Mac. The app is ad-hoc signed locally by build script; for distribution to other Macs, use Apple Developer ID signing and notarization. Folder access uses security-scoped bookmarks where available. No network use, analytics, or external services.
+This is source code, not a prebuilt or notarized app. Native compilation and real provider downloads still require testing on a Mac. The NASA demo key has limited quota; use of third-party imagery is subject to each source's terms and individual image licences. Unsplash intentionally excluded due to its API rules for wallpaper-like services.

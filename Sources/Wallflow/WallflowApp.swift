@@ -58,6 +58,27 @@ struct WallflowMenu: View {
                 set: { manager.setLaunchAtLogin($0) }
             ))
             Divider()
+            Text("Online sources").font(.headline)
+            Toggle("Wallhaven", isOn: $manager.wallhavenEnabled)
+                .onChange(of: manager.wallhavenEnabled) { _ in manager.sourceSettingsChanged() }
+            Toggle("NASA astronomy", isOn: $manager.nasaEnabled)
+                .onChange(of: manager.nasaEnabled) { _ in manager.sourceSettingsChanged() }
+            Toggle("Wikimedia Commons", isOn: $manager.wikimediaEnabled)
+                .onChange(of: manager.wikimediaEnabled) { _ in manager.sourceSettingsChanged() }
+            HStack {
+                TextField("Search topic", text: $manager.searchQuery)
+                    .onSubmit { manager.sourceSettingsChanged() }
+                Button(manager.fetching ? "Fetching…" : "Refresh") {
+                    manager.sourceSettingsChanged()
+                }.disabled(manager.fetching)
+            }
+            if let credit = manager.currentCredit {
+                Text(credit).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                if manager.currentPage != nil {
+                    Button("View image source and licence") { manager.openCurrentSource() }
+                }
+            }
+            Divider()
             HStack {
                 Button("Add folder…") { manager.chooseFolder() }
                 Button("Open wallpapers") { manager.openWallpapersFolder() }
