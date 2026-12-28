@@ -100,7 +100,7 @@ struct WallflowMenu: View {
                 Spacer()
                 Button("Quit") { NSApplication.shared.terminate(nil) }
             }
-            if let error = manager.lastError {
+            if let error = manager.lastError ?? manager.refreshError {
                 Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
         }

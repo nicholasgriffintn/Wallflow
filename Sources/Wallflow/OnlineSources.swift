@@ -1,5 +1,4 @@
 import Foundation
-import AppKit
 
 struct RemoteWallpaper {
     let url: URL
@@ -9,22 +8,41 @@ struct RemoteWallpaper {
 }
 
 enum OnlineSources {
-    static func fetch(_ source: String, query: String) async throws -> [RemoteWallpaper] {
+    static let maxImageBytes = 25_000_000
+
+    static func refresh(_ source: String, query: String,
+                        download: (RemoteWallpaper) async throws -> Void) async throws {
+        let images: [RemoteWallpaper]
         switch source {
-        case "Wallhaven": return try await wallhaven(query)
-        case "NASA": return try await nasa()
-        case "Wikimedia": return try await wikimedia(query)
-        default: return []
+        case "Wallhaven": images = try await wallhaven(query)
+        case "NASA": return try await NASA.refresh(download: download)
+        case "Wikimedia": images = try await wikimedia(query)
+        default: return
         }
+        var failure: Error?
+        for image in images.prefix(4) {
+            do { try await download(image) }
+            catch { failure = error }
+        }
+        if let failure { throw failure }
     }
 
-    private static func json(_ url: URL) async throws -> Any {
+    static func json(_ url: URL) async throws -> Any {
         var request = URLRequest(url: url)
         request.timeoutInterval = 25
-        request.setValue("Wallflow/1.1 (personal desktop wallpaper manager)", forHTTPHeaderField: "User-Agent")
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        request.setValue("Wallflow/\(version) (personal desktop wallpaper manager)", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-            throw NSError(domain: "Wallflow", code: 1, userInfo: [NSLocalizedDescriptionKey: "Source request failed"])
+        return try decodeJSON(data, response: response)
+    }
+
+    static func decodeJSON(_ data: Data, response: URLResponse) throws -> Any {
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard (200...299).contains(http.statusCode) else {
+            let reason = http.statusCode == 429 ? "Rate limit reached" : "Source request failed"
+            throw NSError(domain: "Wallflow", code: http.statusCode, userInfo: [
+                NSLocalizedDescriptionKey: "\(reason) (HTTP \(http.statusCode))"
+            ])
         }
         return try JSONSerialization.jsonObject(with: data)
     }
@@ -40,19 +58,6 @@ enum OnlineSources {
             guard let path = item["path"] as? String, let url = URL(string: path), url.scheme == "https" else { return nil }
             let page = (item["url"] as? String).flatMap(URL.init(string:))
             return RemoteWallpaper(url: url, source: "Wallhaven", credit: "Wallhaven · \(item["id"] as? String ?? "image")", page: page)
-        }
-    }
-
-    private static func nasa() async throws -> [RemoteWallpaper] {
-        var c = URLComponents(string: "https://api.nasa.gov/planetary/apod")!
-        c.queryItems = [URLQueryItem(name: "api_key", value: "DEMO_KEY"), URLQueryItem(name: "count", value: "5")]
-        let result = try await json(c.url!)
-        let items = result as? [[String: Any]] ?? (result as? [String: Any]).map { [$0] } ?? []
-        return items.compactMap { item in
-            guard item["media_type"] as? String == "image",
-                  let path = (item["hdurl"] ?? item["url"]) as? String,
-                  let url = URL(string: path), url.scheme == "https" else { return nil }
-            return RemoteWallpaper(url: url, source: "NASA", credit: "NASA APOD · \(item["title"] as? String ?? "Space") · \(item["copyright"] as? String ?? "")", page: URL(string: "https://apod.nasa.gov/apod/astropix.html"))
         }
     }
 

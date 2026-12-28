@@ -21,6 +21,7 @@ final class WallpaperManager: ObservableObject {
     @Published private(set) var currentURL: URL?
     @Published private(set) var wallpaperCount = 0
     @Published private(set) var lastError: String?
+    @Published private(set) var refreshError: String?
     @Published private(set) var launchAtLogin = false
     @Published private(set) var hasCustomFolder = false
 
@@ -67,7 +68,7 @@ final class WallpaperManager: ObservableObject {
         fetching = true
         defer { fetching = false }
         do { try fm.createDirectory(at: cacheFolder, withIntermediateDirectories: true) }
-        catch { lastError = "Cache directory: \(error.localizedDescription)"; return }
+        catch { refreshError = "Cache directory: \(error.localizedDescription)"; return }
         let enabled = [("Wallhaven", wallhavenEnabled), ("NASA", nasaEnabled), ("Wikimedia", wikimediaEnabled)]
         var failures: [String] = []
         let categories = WallpaperCategory.all.filter { selectedCategories.contains($0.id) }
@@ -75,17 +76,13 @@ final class WallpaperManager: ObservableObject {
             let applicable = source == "NASA" ? categories.filter(\.supportsNASA) : categories
             for category in applicable {
                 do {
-                    let results = try await OnlineSources.fetch(source, query: category.search)
-                    for image in results.prefix(4) {
-                        do { try await download(image) }
-                        catch { failures.append("\(source): \(error.localizedDescription)") }
-                    }
+                    try await OnlineSources.refresh(source, query: category.search, download: download)
                 } catch { failures.append("\(source): \(error.localizedDescription)") }
             }
         }
         lastFetch = Date()
         reload()
-        if !failures.isEmpty { lastError = failures.prefix(2).joined(separator: "; ") }
+        refreshError = failures.isEmpty ? nil : failures.prefix(2).joined(separator: "; ")
     }
 
     private func download(_ image: RemoteWallpaper) async throws {
@@ -98,9 +95,9 @@ final class WallpaperManager: ObservableObject {
             request.timeoutInterval = 45
             let (temporary, response) = try await URLSession.shared.download(for: request)
             guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
-                  (http.expectedContentLength < 0 || http.expectedContentLength <= 25_000_000),
+                  (http.expectedContentLength < 0 || http.expectedContentLength <= OnlineSources.maxImageBytes),
                   let attrs = try? fm.attributesOfItem(atPath: temporary.path),
-                  ((attrs[.size] as? NSNumber)?.int64Value ?? 0) <= 25_000_000,
+                  ((attrs[.size] as? NSNumber)?.int64Value ?? 0) <= OnlineSources.maxImageBytes,
                   NSImage(contentsOf: temporary) != nil else {
                 throw NSError(domain: "Wallflow", code: 2, userInfo: [NSLocalizedDescriptionKey: "Invalid or oversized image"])
             }
